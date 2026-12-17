@@ -71,12 +71,14 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+
 # --------------------------------------------------
 # 3. SESSION STATE
 # --------------------------------------------------
 
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
+
 
 # --------------------------------------------------
 # 4. API KEY CONFIGURATION
@@ -86,6 +88,7 @@ try:
     api_key = st.secrets["GROQ_API_KEY"]
 except Exception:
     api_key = os.getenv("GROQ_API_KEY")
+
 
 # --------------------------------------------------
 # 5. SIDEBAR
@@ -120,8 +123,8 @@ with st.sidebar:
     st.divider()
 
     st.caption("Powered by Groq AI")
+    st.caption("Version 2.1")
 
-    st.caption("Version 2.0")
 
 # --------------------------------------------------
 # 6. MAIN HEADER
@@ -141,6 +144,7 @@ st.markdown(
 
 st.divider()
 
+
 # --------------------------------------------------
 # 7. WELCOME SCREEN
 # --------------------------------------------------
@@ -151,24 +155,37 @@ if not st.session_state.chat_history:
     <div class="welcome-card">
         <h2>👋 Welcome to Vaas Chatbot!</h2>
         <p>How can I help you today?</p>
-        <p>Ask questions, explore ideas, learn new things
-        and get instant AI assistance.</p>
+        <p>
+            Ask questions, explore ideas, learn new things
+            and get instant AI assistance.
+        </p>
     </div>
     """, unsafe_allow_html=True)
 
     st.write("")
+
     st.markdown("### What would you like to explore?")
 
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        st.info("📚 **Learning**\n\nLearn new concepts and technologies.")
+        st.info(
+            "📚 **Learning**\n\n"
+            "Learn new concepts and technologies."
+        )
 
     with col2:
-        st.info("💻 **Programming**\n\nGet help with Python, SQL and coding.")
+        st.info(
+            "💻 **Programming**\n\n"
+            "Get help with Python, SQL and coding."
+        )
 
     with col3:
-        st.info("💡 **Ideas**\n\nExplore ideas and solve problems.")
+        st.info(
+            "💡 **Ideas**\n\n"
+            "Explore ideas and solve problems."
+        )
+
 
 # --------------------------------------------------
 # 8. DISPLAY CHAT HISTORY
@@ -177,8 +194,8 @@ if not st.session_state.chat_history:
 for message in st.session_state.chat_history:
 
     with st.chat_message(message["role"]):
-
         st.markdown(message["content"])
+
 
 # --------------------------------------------------
 # 9. LLM INITIALIZATION AND CHAT
@@ -188,6 +205,7 @@ user_prompt = st.chat_input("Message Vaas Chatbot...")
 
 if user_prompt:
 
+    # Save user message
     st.session_state.chat_history.append({
         "role": "user",
         "content": user_prompt
@@ -196,6 +214,7 @@ if user_prompt:
     with st.chat_message("user"):
         st.markdown(user_prompt)
 
+    # Check API key
     if not api_key:
 
         st.error(
@@ -207,42 +226,53 @@ if user_prompt:
 
         try:
 
+            # Initialize Groq LLM
             llm = ChatGroq(
                 model="openai/gpt-oss-20b",
                 temperature=0.2,
                 api_key=api_key
             )
 
-         messages = [
-    {
-        "role": "system",
-        "content": """
-        You are Vaas AI, a helpful and intelligent assistant.
+            # Conversation memory
+            messages = [
+                {
+                    "role": "system",
+                    "content": """
+                    You are Vaas AI, a helpful and intelligent assistant.
 
-        Instructions:
-        1. Remember previous messages in the conversation.
-        2. Understand follow-up questions using conversation context.
-        3. Provide accurate and relevant answers.
-        4. Explain technical topics with examples.
-        5. Keep answers clear and structured.
-        """
-    },
-    *st.session_state.chat_history
-]
+                    Instructions:
+                    1. Remember previous messages in the conversation.
+                    2. Understand follow-up questions using conversation context.
+                    3. Provide accurate and relevant answers.
+                    4. Explain technical topics with examples.
+                    5. Keep answers clear and structured.
+                    """
+                },
+                *st.session_state.chat_history
+            ]
 
+            # Generate streaming response
             with st.chat_message("assistant"):
+
+                response_placeholder = st.empty()
+
+                assistant_response = ""
 
                 with st.spinner("Vaas AI is thinking..."):
 
-                    response_placeholder = st.empty()
-assistant_response = ""
+                    for chunk in llm.stream(messages):
 
-for chunk in llm.stream(messages):
-    assistant_response += chunk.content
-    response_placeholder.markdown(assistant_response + "▌")
+                        if isinstance(chunk.content, str):
 
-response_placeholder.markdown(assistant_response)
+                            assistant_response += chunk.content
 
+                            response_placeholder.markdown(
+                                assistant_response + "▌"
+                            )
+
+                response_placeholder.markdown(assistant_response)
+
+            # Save assistant response
             st.session_state.chat_history.append({
                 "role": "assistant",
                 "content": assistant_response
@@ -256,4 +286,3 @@ response_placeholder.markdown(assistant_response)
             )
 
             print(f"Chatbot error: {e}")
-
