@@ -21,7 +21,7 @@ def initialize_firebase():
 
         app = firebase_admin.initialize_app(
             cred,
-            {"projectId": "vaasou"}
+            {"project_id": "vaasou-725b0"}
         )
 
     # Connect to your actual Firestore database
