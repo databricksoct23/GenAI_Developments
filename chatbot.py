@@ -27,7 +27,7 @@ if st.button("Test Firebase Connection"):
     try:
         db.collection("connection_test").document("test").set({
             "status": "connected",
-            "project": "vaasou",
+            "project_id": "vaasou-725b0",
             "database": "vaas135"
         })
 
