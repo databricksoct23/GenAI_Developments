@@ -213,15 +213,22 @@ if user_prompt:
                 api_key=api_key
             )
 
-            messages = [
-                {
-                    "role": "system",
-                    "content": "You are Vaas AI, a helpful, "
-                    "friendly and knowledgeable assistant. "
-                    "Provide clear and accurate answers."
-                },
-                *st.session_state.chat_history
-            ]
+         messages = [
+    {
+        "role": "system",
+        "content": """
+        You are Vaas AI, a helpful and intelligent assistant.
+
+        Instructions:
+        1. Remember previous messages in the conversation.
+        2. Understand follow-up questions using conversation context.
+        3. Provide accurate and relevant answers.
+        4. Explain technical topics with examples.
+        5. Keep answers clear and structured.
+        """
+    },
+    *st.session_state.chat_history
+]
 
             with st.chat_message("assistant"):
 
