@@ -1,47 +1,249 @@
+
 import os
-from dotenv import load_dotenv
 import streamlit as st
+from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 
-
-# load the env variables
+# Load local environment variables
 load_dotenv()
 
-# streamlit page setup
-st.set_page_config(
-    page_title="Chatbot",
-    page_icon="🤖",
-    layout="centered",
-)
-st.title("💬 Generative AI Chatbot")
+# --------------------------------------------------
+# 1. PAGE CONFIGURATION
+# --------------------------------------------------
 
-# initiate chat history
+st.set_page_config(
+    page_title="Vaas Chatbot",
+    page_icon="🤖",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# --------------------------------------------------
+# 2. CUSTOM CSS
+# --------------------------------------------------
+
+st.markdown("""
+<style>
+    .main {
+        background-color: #f8fafc;
+    }
+
+    .block-container {
+        max-width: 1100px;
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+    }
+
+    .brand-title {
+        font-size: 32px;
+        font-weight: 700;
+        color: #2563eb;
+        margin-bottom: 0;
+    }
+
+    .brand-subtitle {
+        font-size: 15px;
+        color: #64748b;
+        margin-top: 5px;
+    }
+
+    .welcome-card {
+        background: white;
+        padding: 25px;
+        border-radius: 15px;
+        border: 1px solid #e2e8f0;
+        text-align: center;
+        margin-top: 30px;
+    }
+
+    [data-testid="stChatMessage"] {
+        border-radius: 14px;
+        padding: 12px;
+    }
+
+    [data-testid="stSidebar"] {
+        background-color: #f1f5f9;
+    }
+
+    footer {
+        visibility: hidden;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# --------------------------------------------------
+# 3. SESSION STATE
+# --------------------------------------------------
+
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
 
-# show chat history
-for message in st.session_state.chat_history:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+# --------------------------------------------------
+# 4. API KEY CONFIGURATION
+# --------------------------------------------------
 
-# llm initiate
-llm = ChatGroq(
-    model="openai/gpt-oss-20b",
-    temperature=0.0,
+try:
+    api_key = st.secrets["GROQ_API_KEY"]
+except Exception:
+    api_key = os.getenv("GROQ_API_KEY")
+
+# --------------------------------------------------
+# 5. SIDEBAR
+# --------------------------------------------------
+
+with st.sidebar:
+
+    st.markdown("## 🤖 VAAS AI")
+
+    st.caption("Your personal AI assistant")
+
+    st.divider()
+
+    if st.button("＋ New Chat", use_container_width=True):
+        st.session_state.chat_history = []
+        st.rerun()
+
+    if st.button("🗑 Clear Chat", use_container_width=True):
+        st.session_state.chat_history = []
+        st.rerun()
+
+    st.divider()
+
+    st.markdown("### About")
+
+    st.write(
+        "Vaas Chatbot is an AI-powered assistant "
+        "designed to help you with questions, "
+        "learning and everyday tasks."
+    )
+
+    st.divider()
+
+    st.caption("Powered by Groq AI")
+
+    st.caption("Version 2.0")
+
+# --------------------------------------------------
+# 6. MAIN HEADER
+# --------------------------------------------------
+
+st.markdown(
+    '<p class="brand-title">🤖 Vaas Chatbot</p>',
+    unsafe_allow_html=True
 )
 
-# input box
-user_prompt = st.chat_input("Ask Chatbot...")
+st.markdown(
+    '<p class="brand-subtitle">'
+    'Your intelligent AI companion. Ask anything, learn anything.'
+    '</p>',
+    unsafe_allow_html=True
+)
+
+st.divider()
+
+# --------------------------------------------------
+# 7. WELCOME SCREEN
+# --------------------------------------------------
+
+if not st.session_state.chat_history:
+
+    st.markdown("""
+    <div class="welcome-card">
+        <h2>👋 Welcome to Vaas Chatbot!</h2>
+        <p>How can I help you today?</p>
+        <p>Ask questions, explore ideas, learn new things
+        and get instant AI assistance.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.write("")
+    st.markdown("### What would you like to explore?")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.info("📚 **Learning**\n\nLearn new concepts and technologies.")
+
+    with col2:
+        st.info("💻 **Programming**\n\nGet help with Python, SQL and coding.")
+
+    with col3:
+        st.info("💡 **Ideas**\n\nExplore ideas and solve problems.")
+
+# --------------------------------------------------
+# 8. DISPLAY CHAT HISTORY
+# --------------------------------------------------
+
+for message in st.session_state.chat_history:
+
+    with st.chat_message(message["role"]):
+
+        st.markdown(message["content"])
+
+# --------------------------------------------------
+# 9. LLM INITIALIZATION AND CHAT
+# --------------------------------------------------
+
+user_prompt = st.chat_input("Message Vaas Chatbot...")
 
 if user_prompt:
-    st.chat_message("user").markdown(user_prompt)
-    st.session_state.chat_history.append({"role": "user", "content": user_prompt})
 
-    response = llm.invoke(
-        input = [{"role": "system", "content": "You are a helpful assistant"}, *st.session_state.chat_history]
-    )
-    assistant_response = response.content
-    st.session_state.chat_history.append({"role": "assistant", "content": assistant_response})
+    st.session_state.chat_history.append({
+        "role": "user",
+        "content": user_prompt
+    })
 
-    with st.chat_message("assistant"):
-        st.markdown(assistant_response)
+    with st.chat_message("user"):
+        st.markdown(user_prompt)
+
+    if not api_key:
+
+        st.error(
+            "Groq API key is missing. "
+            "Please configure GROQ_API_KEY in Streamlit Secrets."
+        )
+
+    else:
+
+        try:
+
+            llm = ChatGroq(
+                model="openai/gpt-oss-20b",
+                temperature=0.2,
+                api_key=api_key
+            )
+
+            messages = [
+                {
+                    "role": "system",
+                    "content": "You are Vaas AI, a helpful, "
+                    "friendly and knowledgeable assistant. "
+                    "Provide clear and accurate answers."
+                },
+                *st.session_state.chat_history
+            ]
+
+            with st.chat_message("assistant"):
+
+                with st.spinner("Vaas AI is thinking..."):
+
+                    response = llm.invoke(messages)
+
+                    assistant_response = response.content
+
+                st.markdown(assistant_response)
+
+            st.session_state.chat_history.append({
+                "role": "assistant",
+                "content": assistant_response
+            })
+
+        except Exception as e:
+
+            st.error(
+                "Unable to generate a response. "
+                "Please try again."
+            )
+
+            print(f"Chatbot error: {e}")
+
