@@ -234,11 +234,14 @@ if user_prompt:
 
                 with st.spinner("Vaas AI is thinking..."):
 
-                    response = llm.invoke(messages)
+                    response_placeholder = st.empty()
+assistant_response = ""
 
-                    assistant_response = response.content
+for chunk in llm.stream(messages):
+    assistant_response += chunk.content
+    response_placeholder.markdown(assistant_response + "▌")
 
-                st.markdown(assistant_response)
+response_placeholder.markdown(assistant_response)
 
             st.session_state.chat_history.append({
                 "role": "assistant",
