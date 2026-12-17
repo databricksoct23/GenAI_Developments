@@ -19,6 +19,29 @@ st.set_page_config(
 )
 
 # --------------------------------------------------
+# FIREBASE CONNECTION TEST
+# --------------------------------------------------
+
+if st.button("Test Firebase Connection"):
+
+    try:
+        db.collection("connection_test").document("test").set({
+            "status": "connected",
+            "project": "vaasou",
+            "database": "vaas135"
+        })
+
+        st.success(
+            "Firebase Firestore connected successfully!"
+        )
+
+    except Exception as e:
+
+        st.error(
+            f"Firebase connection failed: {e}"
+        )
+
+# --------------------------------------------------
 # 2. CUSTOM CSS
 # --------------------------------------------------
 
