@@ -3,7 +3,7 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
-
+from firebase_config import db
 # Load local environment variables
 load_dotenv()
 
