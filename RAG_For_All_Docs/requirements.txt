@@ -8,6 +8,7 @@ langchain-huggingface>=0.1
 langchain-qdrant>=0.2
 langchain-groq>=0.2
 qdrant-client>=1.11
+faiss-cpu
 sentence-transformers>=3.0
 rank-bm25>=0.2
 pymupdf>=1.24
