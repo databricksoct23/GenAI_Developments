@@ -1,10 +1,12 @@
 # =====================================================
-# GENAI RAG CHATBOT - STREAMLIT APP
-# LangChain + Hugging Face + FAISS/Qdrant + Groq
+# GENAI RAG CHATBOT - STREAMLIT APP (v2)
+# Features: streaming, follow-up memory, source snippets,
+# example questions, feedback, chat download, model settings
 # Run locally:  streamlit run app.py
 # =====================================================
 
 import os
+import json
 from pathlib import Path
 
 import streamlit as st
@@ -22,11 +24,7 @@ from langchain_core.prompts import ChatPromptTemplate
 # PAGE CONFIG
 # =====================================================
 
-st.set_page_config(
-    page_title="GenAI RAG Chatbot",
-    page_icon="📄",
-    layout="centered",
-)
+st.set_page_config(page_title="GenAI RAG Chatbot", page_icon="📄", layout="centered")
 
 
 # =====================================================
@@ -37,10 +35,24 @@ BASE_DIR = Path(__file__).resolve().parent
 VECTOR_DB_PATH = BASE_DIR / "vector_db"
 COLLECTION_NAME = "document_collection"
 
-LLM_MODEL = "openai/gpt-oss-20b"
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
-# Local: reads .env  |  Streamlit Cloud: reads st.secrets
+# Models offered in the sidebar (check Groq's docs for current availability)
+LLM_OPTIONS = [
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+]
+
+EXAMPLE_QUESTIONS = [
+    "Summarize the main points of the documents.",
+    "Which files contain sales information?",
+    "What topics are covered in the documents?",
+]
+
+HISTORY_TURNS = 6  # how many recent messages to use for follow-up questions
+
 load_dotenv(dotenv_path=BASE_DIR / ".env")
 
 
@@ -55,14 +67,9 @@ def get_groq_key():
 
 
 GROQ_API_KEY = get_groq_key()
-
 if not GROQ_API_KEY:
-    st.error(
-        "GROQ_API_KEY not found. Add it to your .env file (local) "
-        "or to Streamlit secrets (cloud)."
-    )
+    st.error("GROQ_API_KEY not found. Add it to .env (local) or Streamlit secrets (cloud).")
     st.stop()
-
 os.environ["GROQ_API_KEY"] = GROQ_API_KEY
 
 
@@ -70,22 +77,40 @@ os.environ["GROQ_API_KEY"] = GROQ_API_KEY
 # SIDEBAR
 # =====================================================
 
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
 with st.sidebar:
     st.header("Settings")
 
     vector_db_type = st.selectbox("Vector database", ["FAISS", "QDRANT"])
-    top_k = st.slider("Documents to retrieve (k)", 1, 10, 3)
+    llm_model = st.selectbox("LLM model", LLM_OPTIONS)
+    temperature = st.slider("Temperature", 0.0, 1.0, 0.0, 0.1)
+    max_tokens = st.slider("Max answer tokens", 100, 2000, 500, 100)
+    top_k = st.slider("Documents to retrieve (k)", 1, 10, 4)
+    use_memory = st.toggle("Understand follow-up questions", value=True)
+    show_chunks = st.toggle("Show retrieved text", value=True)
 
-    st.caption(f"Embedding: {EMBEDDING_MODEL}")
-    st.caption(f"LLM: {LLM_MODEL}")
+    st.divider()
+
+    if st.session_state.messages:
+        chat_json = json.dumps(st.session_state.messages, indent=2, ensure_ascii=False)
+        st.download_button(
+            "Download chat (JSON)",
+            data=chat_json,
+            file_name="chat_history.json",
+            mime="application/json",
+        )
 
     if st.button("Clear chat"):
         st.session_state.messages = []
         st.rerun()
 
+    st.caption(f"Embedding: {EMBEDDING_MODEL}")
+
 
 # =====================================================
-# CACHED RESOURCES (loaded once, reused across reruns)
+# CACHED RESOURCES
 # =====================================================
 
 @st.cache_resource(show_spinner="Loading embedding model...")
@@ -101,12 +126,9 @@ def load_vector_store(db_type: str):
         faiss_path = VECTOR_DB_PATH / "faiss_index"
         if not faiss_path.is_dir():
             raise FileNotFoundError(f"FAISS index not found: {faiss_path}")
-
         # Only load indexes you created and trust (pickle metadata).
         return FAISS.load_local(
-            str(faiss_path),
-            embedding,
-            allow_dangerous_deserialization=True,
+            str(faiss_path), embedding, allow_dangerous_deserialization=True
         )
 
     qdrant_path = VECTOR_DB_PATH / "qdrant_data"
@@ -115,26 +137,24 @@ def load_vector_store(db_type: str):
 
     client = QdrantClient(path=str(qdrant_path))
     return QdrantVectorStore(
-        client=client,
-        collection_name=COLLECTION_NAME,
-        embedding=embedding,
+        client=client, collection_name=COLLECTION_NAME, embedding=embedding
     )
 
 
 @st.cache_resource(show_spinner="Initializing LLM...")
-def load_rag_chain():
-    llm = ChatGroq(
-        model=LLM_MODEL,
-        temperature=0,
-        max_tokens=500,
-        max_retries=2,
-    )
+def load_llm(model: str, temp: float, tokens: int):
+    return ChatGroq(model=model, temperature=temp, max_tokens=tokens, max_retries=2)
 
-    prompt = ChatPromptTemplate.from_messages(
-        [
-            (
-                "system",
-                """
+
+# =====================================================
+# PROMPTS
+# =====================================================
+
+ANSWER_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """
 You are a helpful document-based AI assistant.
 
 Answer the user's question using only the
@@ -153,53 +173,76 @@ Rules:
 Context:
 {context}
 """,
-            ),
-            ("human", "{question}"),
-        ]
-    )
+        ),
+        ("human", "{question}"),
+    ]
+)
 
-    return prompt | llm
+CONDENSE_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """
+Rewrite the user's latest question as a complete,
+standalone question, using the chat history only to
+resolve references such as "it", "that" or "them".
+If the question is already standalone, return it unchanged.
+Return only the question, nothing else.
+
+Chat history:
+{history}
+""",
+        ),
+        ("human", "{question}"),
+    ]
+)
 
 
 # =====================================================
 # RAG FUNCTIONS
 # =====================================================
 
-def retrieve_context(vector_store, question, k):
-    results = vector_store.similarity_search(question, k=k)
-
-    context = "\n\n".join(
-        f"Document {i}:\n{doc.page_content}"
-        for i, doc in enumerate(results, start=1)
-    )
-    return context, results
+def format_history(messages):
+    recent = messages[-HISTORY_TURNS:]
+    return "\n".join(f"{m['role']}: {m['content']}" for m in recent)
 
 
-def generate_answer(vector_store, rag_chain, question, k):
-    context, source_docs = retrieve_context(vector_store, question, k)
+def standalone_question(llm, question, messages):
+    if not use_memory or not messages:
+        return question
+    chain = CONDENSE_PROMPT | llm
+    rewritten = chain.invoke(
+        {"history": format_history(messages), "question": question}
+    ).content.strip()
+    return rewritten or question
 
-    if not source_docs:
-        return "No relevant documents were retrieved.", []
 
-    response = rag_chain.invoke({"context": context, "question": question})
-    return response.content, source_docs
+def clean_source_name(source: str) -> str:
+    return Path(str(source).replace("\\", "/")).name
 
 
-def unique_sources(source_docs):
-    seen, ordered = set(), []
-    for doc in source_docs:
-        source = doc.metadata.get("source", "Unknown")
-        if source not in seen:
-            seen.add(source)
-            ordered.append(source)
-    return ordered
+def docs_to_sources(docs):
+    return [
+        {
+            "source": clean_source_name(d.metadata.get("source", "Unknown")),
+            "snippet": d.page_content[:500],
+        }
+        for d in docs
+    ]
 
 
 def show_sources(sources):
-    if sources:
-        with st.expander("Retrieved sources"):
-            for s in sources:
-                st.write("-", s)
+    if not sources:
+        return
+    with st.expander("Sources"):
+        names = list(dict.fromkeys(s["source"] for s in sources))
+        for n in names:
+            st.write("-", n)
+        if show_chunks:
+            st.divider()
+            for i, s in enumerate(sources, start=1):
+                st.markdown(f"**Chunk {i}** · {s['source']}")
+                st.text(s["snippet"])
 
 
 # =====================================================
@@ -208,7 +251,7 @@ def show_sources(sources):
 
 try:
     vector_store = load_vector_store(vector_db_type)
-    rag_chain = load_rag_chain()
+    llm = load_llm(llm_model, temperature, max_tokens)
 except Exception as error:
     st.error(f"Startup failed: {error}")
     st.stop()
@@ -221,37 +264,65 @@ except Exception as error:
 st.title("📄 GenAI RAG Chatbot")
 st.caption("Ask questions about your documents.")
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+# Example questions on an empty chat
+if not st.session_state.messages:
+    st.write("Try one of these:")
+    cols = st.columns(len(EXAMPLE_QUESTIONS))
+    for col, q in zip(cols, EXAMPLE_QUESTIONS):
+        if col.button(q, use_container_width=True):
+            st.session_state.pending = q
+            st.rerun()
 
 # Replay history
-for msg in st.session_state.messages:
+for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
         if msg["role"] == "assistant":
             show_sources(msg.get("sources", []))
+            st.feedback("thumbs", key=f"feedback_{i}")
 
-# New question
-question = st.chat_input("Ask your question...")
+# New question (typed or from an example button)
+typed = st.chat_input("Ask your question...")
+question = typed or st.session_state.pop("pending", None)
 
 if question:
+    history = list(st.session_state.messages)  # before adding the new question
+
     st.session_state.messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
         st.markdown(question)
 
     with st.chat_message("assistant"):
         try:
-            with st.spinner("Thinking..."):
-                answer, source_docs = generate_answer(
-                    vector_store, rag_chain, question, top_k
-                )
-            sources = unique_sources(source_docs)
+            with st.spinner("Searching documents..."):
+                search_q = standalone_question(llm, question, history)
+                docs = vector_store.similarity_search(search_q, k=top_k)
 
-            st.markdown(answer)
-            show_sources(sources)
+            if not docs:
+                answer = "No relevant documents were retrieved."
+                st.markdown(answer)
+                sources = []
+            else:
+                context = "\n\n".join(
+                    f"Document {n}:\n{d.page_content}"
+                    for n, d in enumerate(docs, start=1)
+                )
+                chain = ANSWER_PROMPT | llm
+
+                def token_stream():
+                    for chunk in chain.stream(
+                        {"context": context, "question": search_q}
+                    ):
+                        yield chunk.content
+
+                answer = st.write_stream(token_stream())
+                sources = docs_to_sources(docs)
+                show_sources(sources)
 
             st.session_state.messages.append(
                 {"role": "assistant", "content": answer, "sources": sources}
             )
+            st.rerun()  # redraws so the feedback widget appears
+
         except Exception as error:
             st.error(f"Unable to generate answer: {error}")
