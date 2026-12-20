@@ -1,0 +1,15 @@
+streamlit
+langchain-core
+langchain-community
+langchain-text-splitters
+langchain-huggingface
+langchain-qdrant
+sentence-transformers
+langchain-groq
+faiss-cpu
+qdrant-client
+pypdf
+python-docx
+python-pptx
+openpyxl
+beautifulsoup4
