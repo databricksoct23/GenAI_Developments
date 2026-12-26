@@ -5,3 +5,4 @@ nest_asyncio
 pydantic-ai-slim[groq]
 streamlit
 datetime
+pandas
