@@ -1,1 +1,7 @@
-
+pydantic-ai 
+requests 
+python-dotenv 
+nest_asyncio
+pydantic-ai-slim[groq]
+streamlit
+datetime
